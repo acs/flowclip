@@ -18,6 +18,7 @@
  * DemoClip path (`democlip.ts`) agreeing on one definition of a caption's span.
  */
 
+import path from 'node:path';
 import type { ClipBranding, Flow, FlowAnnotation, FlowStep, StepMark } from './types.ts';
 
 /** The colour captions are made in — Graditone's orange — unless a flow names another. */
@@ -212,4 +213,34 @@ export function handoffInstructions(plan: HandoffPlan, clip: string, planPath: s
     `      export_clip("mp4")  → rename the result to <outDir>/${plan.id}.mp4`,
   ];
   return lines.join('\n');
+}
+
+/**
+ * Where a capture leaves the plan a later `flowclip --finish <id>` reads back: beside the
+ * outputs and named after the artifact key, so a `--lang all` run's two variants never
+ * clash (the Spanish one is `<id>.es`).
+ */
+export function planPathFor(outDir: string, key: string): string {
+  return path.join(outDir, `${key}.democlip-plan.json`);
+}
+
+/**
+ * Read a plan back from the JSON a capture wrote.
+ *
+ * `--finish` applies this plan to a recording already on disk, so a broken file must fail
+ * loudly: a plan that parsed but carried no captions would export a clip that looks
+ * finished and has none of the words, and nothing would say so.
+ */
+export function planFromJson(text: string): HandoffPlan {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('the demo plan is not valid JSON');
+  }
+  const plan = raw as Partial<HandoffPlan> | null;
+  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.captions)) {
+    throw new Error('the demo plan carries no captions');
+  }
+  return plan as HandoffPlan;
 }

@@ -1,0 +1,10 @@
+# Dependencies
+node_modules/
+
+# The built package: `npm run build` writes it, `prepare` writes it on install, and
+# `files` in package.json is what publishes it — never commit it.
+dist/
+
+# Build/editor noise
+*.tsbuildinfo
+.DS_Store

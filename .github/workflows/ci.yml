@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    env:
+      # The runner needs Playwright at run time, but no test here launches a browser:
+      # a release compiles and packs, and a browser is the person's own install to fetch.
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # `npm ci` runs `prepare`, which builds `dist/` — so the next steps test the
+      # source *and* the artifact a consumer installs.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:dist

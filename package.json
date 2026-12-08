@@ -4,6 +4,23 @@
   "description": "Turn a described user flow (YAML) into a demo video: Playwright capture plus DemoClip finishing",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/acs/flowclip.git"
+  },
+  "homepage": "https://github.com/acs/flowclip#readme",
+  "bugs": {
+    "url": "https://github.com/acs/flowclip/issues"
+  },
+  "keywords": [
+    "demo",
+    "demo-video",
+    "playwright",
+    "screen-recording",
+    "yaml",
+    "flow",
+    "democlip"
+  ],
   "publishConfig": {
     "access": "public"
   },

@@ -125,6 +125,11 @@ A project linking flowclip locally resolves to that **built** package too (npm r
 `npm run build` before the project sees it — or `npm run build -- --watch` while working
 on it.
 
+**Releases.** A release is a tag: push `vX.Y.Z` (the version `package.json` already
+carries) and `.github/workflows/release.yml` builds, tests and publishes it. Nothing
+publishes on a merge — a merge is not a version. It authenticates with npm's **trusted
+publishing**, so there is no token to rotate; an `NPM_TOKEN` secret also works.
+
 ## A project
 
 Every path in a config is relative to the config file, so a project can keep its

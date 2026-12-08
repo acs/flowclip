@@ -15,10 +15,11 @@
  * changes — so past demos stay openable. The browser is headful by default, so the
  * edits can be watched; `DEMOCLIP_HEADLESS=1` hides it.
  *
- * What we do with it here is deliberately small and declarative: import the
- * recording, then brand it from the flow's own metadata (logo, title,
- * description, title card) and any annotations the flow declares. The export is
- * the finished MP4.
+ * What we do with it here is deliberately small and declarative: import the recording,
+ * then apply the plan the capture wrote — brand the clip from the flow's own metadata
+ * (logo, title, description, title card) and add the annotations the flow declares. The
+ * export is the finished MP4. Reached by a normal run and by `--finish`, which re-runs
+ * this step alone against a recording already on disk.
  *
  * The app is served from a built DemoClip (a `dist/`), found via DEMOCLIP_APP
  * or the usual places. If none is found the step is skipped with a note, so a
@@ -34,9 +35,9 @@ import { homedir, tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeConstantFrameRate, probeDurationSec } from './postprocess.ts';
-import { buildHandoffPlan, planCaptions, planProperties } from './handoff.ts';
-import type { ClipBranding, Flow, FlowPaths, StepMark } from './types.ts';
+import { makeConstantFrameRate } from './postprocess.ts';
+import { planCaptions, planProperties, type HandoffPlan } from './handoff.ts';
+import type { FlowPaths } from './types.ts';
 
 declare global {
   interface Window {
@@ -301,13 +302,8 @@ export async function serveDirectory(root: string, port: number): Promise<AppSer
 
 export interface DemoClipOptions {
   out: string;
-  /** The recorded step marks — their captions become DemoClip text annotations. */
-  marks?: StepMark[];
-  /**
-   * The artifact key that names the outputs (`<id>` for English, `<id>.es` for
-   * Spanish). Defaults to the flow's id, which is the English key.
-   */
-  key?: string;
+  /** The artifact key that names the outputs (`<id>` for English, `<id>.es` for Spanish). */
+  key: string;
   /**
    * Leave a DemoClip window open on the persistent profile when the export is done, so
    * the person can review, improve and publish the clip in the app. Off by default.
@@ -320,19 +316,21 @@ export interface DemoClipOptions {
    * The clip itself is unaffected.
    */
   locale?: string;
-  /**
-   * The project's branding, used when a flow names none: the logo it wears, the colour
-   * its captions are made in, and whether the export opens with a title card. Empty
-   * values mean "none": a project that is not Graditone is not branded as it.
-   */
-  branding?: ClipBranding;
 }
 
-/** Run the flow's post-processing in DemoClip. Returns the exported file, or null. */
+/**
+ * Finish a captured clip in DemoClip from its plan. Returns the exported file, or null.
+ *
+ * The plan is the document a capture leaves beside the recording and `--handoff` writes
+ * for the MCP, so the automated finish, the hand-off and a later `--finish` all brand a
+ * clip the same way by construction rather than by three implementations agreeing. That is
+ * why this takes a plan and not a flow: `--finish` re-runs this step alone, against the
+ * plan the original capture already wrote.
+ */
 export async function postProcessWithDemoClip(
-  flow: Flow,
+  plan: HandoffPlan,
   paths: FlowPaths,
-  { out, marks = [], key, leaveOpen = false, locale, branding = {} }: DemoClipOptions,
+  { out, key, leaveOpen = false, locale }: DemoClipOptions,
 ): Promise<string | null> {
   if (!existsSync(paths.muxed)) {
     console.warn('  ! DemoClip: no muxed recording to post-process');
@@ -441,9 +439,9 @@ export async function postProcessWithDemoClip(
     });
 
     // 2. Finish it from the **plan** — the same document `--handoff` writes for the
-    //    DemoClip MCP — so the automated finish and the hand-off produce the same clip,
-    //    by construction rather than by two implementations agreeing. The clip's length
-    //    is read once, from the muxed file.
+    //    DemoClip MCP and a capture leaves in `out/` — so the automated finish, the
+    //    hand-off and a later `--finish` produce the same clip, by construction rather
+    //    than by several implementations agreeing.
     //
     //    The properties go in the plan's own order (`planProperties`): the **colour**
     //    first, so an annotation made after it is born in it; then the words; then the
@@ -454,8 +452,6 @@ export async function postProcessWithDemoClip(
     //    the line are waited for after it. The export must not start until they have been.
     //    The app chains its own watermark syncs, so a change queued behind another is not
     //    lost and the properties may be set one after another.
-    const durationSec = await probeDurationSec(paths.muxed).catch(() => 0);
-    const plan = buildHandoffPlan(flow, marks, durationSec, key, branding);
     for (const { property, value } of planProperties(plan)) {
       await call('edit.setClipProperty', property, value);
     }
@@ -474,7 +470,7 @@ export async function postProcessWithDemoClip(
 
     // 4. Export the finished MP4 with its annotations drawn in — that is the
     //    clip to send out.
-    const target = path.join(out, `${key ?? flow.id}.mp4`);
+    const target = path.join(out, `${key}.mp4`);
     await exportClip(page, call, 'mp4', 'drawn', [target]);
     console.log(`  ✓ DemoClip → ${path.basename(target)}`);
 
@@ -486,7 +482,7 @@ export async function postProcessWithDemoClip(
     if (!process.env.DEMO_NO_EDITABLE) {
       const editDir = path.join(out, 'edit');
       await mkdir(editDir, { recursive: true });
-      const editVideo = path.join(editDir, `${key ?? flow.id}.mp4`);
+      const editVideo = path.join(editDir, `${key}.mp4`);
       await exportClip(page, call, 'mp4', 'carried', [editVideo, sidecarPathFor(editVideo)]);
       console.log(`  ✓ DemoClip editable → ${path.relative(process.cwd(), editVideo)}`);
     }

@@ -31,9 +31,10 @@ flowclip --all                      # every demo, English
 flowclip --list                     # the catalog, grouped by category
 flowclip --check                    # can a run work? tools, the app, its audio
 flowclip --dry <id>                 # walk the steps against the app, record nothing
+flowclip --finish <id>              # re-finish a capture on disk; record nothing
 flowclip --handoff <id>             # capture only; write the DemoClip plan
 DEMO_HEADFUL=1 flowclip <id>        # watch it happen in a real window
-DEMO_SKIP_DEMOCLIP=1 flowclip <id>  # capture only, no plan
+DEMO_SKIP_DEMOCLIP=1 flowclip <id>  # capture only; skip the DemoClip finish
 DEMO_NO_OPEN=1 flowclip <id>        # don't leave the DemoClip window open
 DEMO_DEBUG=1 flowclip <id>          # step + audio timings
 flowclip --config ../other/demo.config.ts <id>   # another project's demos
@@ -301,7 +302,8 @@ produces a silent video.
 | `DEMO_HEADFUL=1` | Watch the capture in a real window. |
 | `DEMO_CONFIG` | A project config to use instead of the one flowclip is told about (`--config` does the same). |
 | `DEMO_HANDOFF=1` | Capture only and write `<id>.democlip-plan.json` for the DemoClip MCP (`--handoff`). |
-| `DEMO_SKIP_DEMOCLIP=1` | Capture only — skip the title card/MP4 export (writes no plan). |
+| `DEMO_FINISH=1` | Re-finish a capture already on disk (`--finish`): the DemoClip step alone, no recording, no app. |
+| `DEMO_SKIP_DEMOCLIP=1` | Capture only — skip the title card/MP4 export. |
 | `DEMO_NO_EDITABLE=1` | Write only the finished MP4, not the `out/edit/` editable pair. |
 | `DEMO_NO_OPEN=1` | Don't leave the DemoClip window open when the run ends. |
 | `DEMO_DEBUG=1` | Print step timings and the audio timeline. |
@@ -320,6 +322,14 @@ applied through `planProperties` and `planCaptions` — so the automated finish 
 hand-off produce the same clip by construction, rather than by two implementations
 agreeing. If no build is found the step is skipped with a note (capture still
 succeeds). Brand a clip entirely from the flow — do not edit the video by hand.
+
+Every run writes that plan beside the outputs (`out/<key>.democlip-plan.json`), even a
+capture-only one. So a later **`flowclip --finish <id>`** re-runs the DemoClip step
+**alone**, against the recording already on disk: a change to a title, a caption, the
+description or a logo does not move a step, so it is finished in seconds instead of the
+whole demo being recorded again in real time. `--finish` starts no app and records
+nothing; it needs the recording and the plan a normal run left in `out/`, and says which
+is missing when one is. `DEMO_FINISH=1` is the same as `--finish`.
 
 **One origin, one tenant per host.** DemoClip keeps its projects, profiles and
 recordings in the browser, and browser storage is keyed by the whole origin —

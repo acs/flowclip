@@ -52,3 +52,9 @@ test('--config takes its path without swallowing the demo id', () => {
   assert.throws(() => parseArgs(['--config']), /--config needs a path/);
   assert.throws(() => parseArgs(['--config', '--all']), /--config needs a path/);
 });
+
+test('--finish keeps its demo id and its flag (the re-finish command)', () => {
+  const { ids, flags } = parseArgs(['--finish', 'play-a-score']);
+  assert.deepEqual(ids, ['play-a-score'], 'the id survives');
+  assert.ok(flags.has('--finish'), 'and so does the flag');
+});

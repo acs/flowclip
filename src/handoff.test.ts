@@ -11,8 +11,11 @@ import {
   clamp01,
   handoffInstructions,
   planCaptions,
+  planFromJson,
+  planPathFor,
   planProperties,
 } from './handoff.ts';
+import path from 'node:path';
 import type { Flow, StepMark } from './types.ts';
 
 const mark = (at: number, caption?: string): StepMark => ({ label: caption ?? 'hold', at, caption });
@@ -235,4 +238,31 @@ test('the hand-off instructions read the properties from the plan', () => {
     '/tmp/out/x.democlip-plan.json',
   );
   assert.match(text, /set_clip_property title \/ description \/ addToExport from the plan/);
+});
+
+test('the plan sits beside the outputs, named after the artifact key', () => {
+  assert.equal(
+    planPathFor('/out', 'play-a-score'),
+    path.join('/out', 'play-a-score.democlip-plan.json'),
+  );
+  assert.equal(
+    planPathFor('/out', 'play-a-score.es'),
+    path.join('/out', 'play-a-score.es.democlip-plan.json'),
+    'the Spanish variant keeps its own plan',
+  );
+});
+
+test('a written plan reads back whole', () => {
+  const plan = buildHandoffPlan(flow, [mark(1000, 'hello')], 4, 'play-a-score', { logo: 'graditone' });
+  const back = planFromJson(JSON.stringify(plan));
+  assert.deepEqual(back.captions, plan.captions);
+  assert.equal(back.title, plan.title);
+  assert.equal(back.logo, 'graditone');
+});
+
+test('a broken plan fails loudly, not silently captionless', () => {
+  // A plan that parsed but carried no captions would export a clip that looks finished
+  // and has none of the words — so the reader refuses it rather than handing it on.
+  assert.throws(() => planFromJson('not json'), /not valid JSON/);
+  assert.throws(() => planFromJson('{"id":"x"}'), /no captions/);
 });

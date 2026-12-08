@@ -12,11 +12,15 @@
  *   flowclip --list                  # list the catalog, grouped by category
  *   flowclip --check                 # can a run work? tools, the app, its audio
  *   flowclip --dry <id>              # walk the steps against the app, record nothing
+ *   flowclip --finish <id>           # re-finish a capture on disk; record nothing
  *   DEMO_HEADFUL=1 flowclip <id>     # watch it happen in a real window
  *   flowclip --handoff <id>          # capture only; write the DemoClip plan
  *
  * `--check` and `--dry` are the cheap preflights: a run otherwise proves itself only by
- * spending the flow's own holds. `--check` never records and `--dry` records nothing.
+ * spending the flow's own holds. `--check` never records and `--dry` records nothing. And
+ * `--finish` spends nothing: it re-runs only the DemoClip step, against the recording and
+ * the plan an earlier capture left in `out/`, so a title, a caption or a logo change is
+ * finished without re-recording the demo.
  *
  * A **demo** is an English + Spanish pair of flows under
  * `flows/<category>/<id>.en.yaml` and `<id>.es.yaml`, so a run has to say which
@@ -26,13 +30,16 @@
  *
  * It makes sure the app is served, records the flow and muxes in the audio. Then,
  * unless --handoff / DEMO_HANDOFF=1 asks it to stop at the recording, it finishes
- * the clip in DemoClip. `--handoff` is the agent path: the recording and a
- * `<key>.democlip-plan.json` are left for the DemoClip **MCP** to apply in the
- * window the person can see, so the clip stays open for them to evolve by hand.
- * (DEMO_SKIP_DEMOCLIP=1 also stops at the recording, but writes no plan.)
+ * the clip in DemoClip. Either way it leaves the **plan** beside the outputs
+ * (`<key>.democlip-plan.json`) — what `--handoff` hands the DemoClip **MCP**, and what
+ * `--finish` re-applies later. `--handoff` is the agent path: that plan is for the MCP
+ * to apply in the window the person can see, so the clip stays open for them to evolve
+ * by hand. (DEMO_SKIP_DEMOCLIP=1 stops at the recording and writes no plan itself — but
+ * the plan is still left, so the clip can be finished later with `--finish`.)
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DevServer, isServerGone } from './app-server.ts';
 import { dryWalk } from './dry.ts';
@@ -40,7 +47,7 @@ import { formatChecks, runPreflight, worstStatus } from './preflight.ts';
 import { runFlow } from './runner.ts';
 import { muxWithAudio, audioDelayMs, defaultPaths, probeDurationSec } from './postprocess.ts';
 import { postProcessWithDemoClip } from './democlip.ts';
-import { buildHandoffPlan, handoffInstructions } from './handoff.ts';
+import { buildHandoffPlan, handoffInstructions, planFromJson, planPathFor } from './handoff.ts';
 import { parseArgs } from './cli.ts';
 import { batchSeconds, formatDuration, progressLine, runSeconds } from './estimate.ts';
 import { artifactKey, discoverFlows } from './flows.ts';
@@ -126,6 +133,62 @@ async function drySelected(
 }
 
 /**
+ * `--finish`: re-run **only** the DemoClip step, against captures already on disk. The
+ * recording and its plan are what a normal run leaves in `out/`, so anything that does
+ * not move a step — a caption's words, the title, the description, the logo — is finished
+ * without paying for the recording again (a demo is otherwise recorded in real time).
+ *
+ * A finish with no capture, or no plan, is named as the one that is missing rather than
+ * started and failed at a browser.
+ */
+async function finishSelected(
+  selected: DiscoveredFlow[],
+  config: ResolvedDemoConfig,
+): Promise<void> {
+  const several = selected.length > 1;
+  let failed = false;
+  for (const [index, discovered] of selected.entries()) {
+    const key = artifactKey(discovered);
+    const paths = defaultPaths(config.outDir, key);
+    const planFile = planPathFor(config.outDir, key);
+    const shown = (file: string) => path.relative(process.cwd(), file);
+
+    if (!existsSync(paths.muxed)) {
+      console.error(`✗ ${key} — nothing to finish: no recording at ${shown(paths.muxed)}; run it first`);
+      failed = true;
+      continue;
+    }
+    if (!existsSync(planFile)) {
+      console.error(
+        `✗ ${key} — nothing to finish: no plan at ${shown(planFile)}. ` +
+          `A normal run writes it; this capture predates the file, so re-run the demo once.`,
+      );
+      failed = true;
+      continue;
+    }
+
+    const plan = planFromJson(await readFile(planFile, 'utf8'));
+    const leaveOpen =
+      process.env.DEMO_NO_OPEN !== '1' &&
+      process.env.DEMOCLIP_HEADLESS !== '1' &&
+      (several ? index === selected.length - 1 : true);
+    console.log(
+      `\n▶ ${key} — ${discovered.flow.title}  (finishing ${shown(paths.muxed)})`,
+    );
+    const started = Date.now();
+    const made = await postProcessWithDemoClip(plan, paths, {
+      out: config.outDir,
+      key,
+      leaveOpen,
+      locale: localeFor(discovered.lang),
+    });
+    if (!made) failed = true;
+    console.log(`  · done in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  }
+  if (failed) process.exitCode = 1;
+}
+
+/**
  * Run the CLI: pick the variant(s), make sure the app is served, capture, mux, and
  * finish. `defaultConfig` is the config a project that embeds flowclip names, used when
  * neither `--config` nor `DEMO_CONFIG` does.
@@ -155,8 +218,10 @@ export async function runCli(
   // Capture only and leave a plan for the DemoClip MCP: the agent applies it in
   // the visible window, which then stays open for the person to edit by hand.
   const handoff = flags.has('--handoff') || process.env.DEMO_HANDOFF === '1';
-  if (handoff && config.postprocess === 'none') {
-    throw new Error('--handoff needs the democlip post-process, but this config sets postprocess: none');
+  const finish = flags.has('--finish') || process.env.DEMO_FINISH === '1';
+  if ((handoff || finish) && config.postprocess === 'none') {
+    const which = handoff ? '--handoff' : '--finish';
+    throw new Error(`${which} needs the democlip post-process, but this config sets postprocess: none`);
   }
 
   const flows = await discoverFlows(config.flowsDir);
@@ -179,6 +244,13 @@ export async function runCli(
   // The dry walk: drive the steps against the app and record nothing.
   if (flags.has('--dry')) {
     await drySelected(selected, config, base);
+    return;
+  }
+
+  // `--finish` re-runs only the DemoClip step, against recordings already on disk. It
+  // never starts the app: nothing is driven and nothing is recorded.
+  if (finish) {
+    await finishSelected(selected, config);
     return;
   }
 
@@ -252,14 +324,18 @@ export async function runCli(
           ` → ${path.relative(process.cwd(), paths.muxed)}`,
       );
 
+      // The plan: what the finish applies, what `--handoff` hands the MCP, and what a
+      // later `--finish` reads back. Written on every run — capture-only included — so
+      // any recording can be re-finished without paying for its holds again.
+      const durationSec = await probeDurationSec(paths.muxed).catch(() => 0);
+      const plan = buildHandoffPlan(flow, capture.marks, durationSec, key, config.branding);
+      const planFile = planPathFor(config.outDir, key);
+      await writeFile(planFile, `${JSON.stringify(plan, null, 2)}\n`);
+
       if (handoff) {
         // Stop at the recording. The DemoClip MCP finishes the clip in the window
         // the person can see, from this plan, and leaves it open to evolve by hand.
-        const seconds = await probeDurationSec(paths.muxed).catch(() => 0);
-        const plan = buildHandoffPlan(flow, capture.marks, seconds, key, config.branding);
-        const planPath = path.join(config.outDir, `${key}.democlip-plan.json`);
-        await writeFile(planPath, `${JSON.stringify(plan, null, 2)}\n`);
-        console.log(handoffInstructions(plan, paths.muxed, planPath));
+        console.log(handoffInstructions(plan, paths.muxed, planFile));
       } else if (!process.env.DEMO_SKIP_DEMOCLIP && config.postprocess !== 'none') {
         // Leave a DemoClip window open when the run is the one a person is watching: a
         // single demo, or the last of a batch. Headless runs keep no window, and
@@ -268,13 +344,11 @@ export async function runCli(
           process.env.DEMO_NO_OPEN !== '1' &&
           process.env.DEMOCLIP_HEADLESS !== '1' &&
           (several ? index === selected.length - 1 : true);
-        await postProcessWithDemoClip(flow, paths, {
+        await postProcessWithDemoClip(plan, paths, {
           out: config.outDir,
-          marks: capture.marks,
           key,
           leaveOpen,
           locale: localeFor(discovered.lang),
-          branding: config.branding,
         });
       }
 

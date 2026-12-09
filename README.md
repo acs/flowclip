@@ -101,6 +101,30 @@ app: {
 Without an `expect`, an app that answers is used as-is (and `--check` says so as a
 warning). With one, the port trap becomes a sentence instead of a timeout.
 
+## The short loop
+
+A demo is **recorded in real time** — a flow's own `hold`s are the footage — so a full run
+costs about as long as the clip, and the recording is the floor. The commands are arranged so
+that time is paid only when the flow's **steps** move:
+
+```bash
+flowclip --dry <id>                 # drive every step against the app, record nothing
+DEMO_SKIP_DEMOCLIP=1 flowclip <id>  # record and mux, and leave the plan — no DemoClip step
+flowclip --finish <id>              # the DemoClip step alone, from what is already in out/
+flowclip <id>                       # the whole thing: record, mux, finish
+```
+
+A **caption, a title, a description or a logo** does not move a step, so it is a `--finish`:
+the plan an earlier run left in `out/<key>.democlip-plan.json` is re-applied to the recording
+already on disk — no app, no capture, seconds rather than the clip's own length. A **step**
+change — a selector, an order, a `hold` — moves the recording with it, and that is a fresh run.
+
+So: write the flow against `--dry`, record it once, and finish it for the words. A project may
+wrap these for its own demos (DemoClip's `demos/` has `demo:walk`, `demo:record`, `demo:fast`
+and `demo:finish`); the four commands above are what those run. And when the clip is for a
+person to evolve rather than a build artifact, hand it over instead — `--handoff` leaves the
+plan for the DemoClip MCP (see *DemoClip*).
+
 ## Building and publishing
 
 The package is published as **`@democlip/flowclip`** (the command it installs stays
@@ -217,6 +241,11 @@ keeps the pointer down before release, for controls that repeat while held.
 both take `to`/`from` as `{ x, y }` fractions of the element's own box. `fill`
 takes `text`, `select` takes `value`, and `setInputFiles` takes `file` — a path
 relative to the project config, for importing a recording into an app.
+
+`fill` acts on the **first** element its selector matches, so a dialog's second field
+is addressed positionally — `#project-def-rows .pdef-row:nth-child(2) .pdef-input`,
+not the second match of `.pdef-input`. `click` and the rest are the same: the first
+match wins, and a flow that needs another row says so in the selector.
 
 Captions are **not** drawn into the recording: each `caption` becomes a DemoClip
 **text annotation** over its step's stretch (bottom-centre, white), so the author
